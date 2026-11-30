@@ -14,6 +14,7 @@ from PySide6.QtCore import QStandardPaths, QThread, Qt, Slot
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QDialog,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
@@ -32,13 +33,14 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.database import Repository
-from ..core.preview import PreviewItem, ScanCancelled, scan_preview
+from ..core.preview import PreviewItem, ScanCancelled, save_preview_correction, scan_preview
 from ..core.settings import FolderPreferences, Settings
 from ..core.taxonomy import starter_taxonomy
 from ..platforms.user_paths import UserPaths
+from .correction_dialog import CorrectionDialog
 from .preview_model import PreviewModel
 
-_JobKind = Literal["setup", "approve", "scan"]
+_JobKind = Literal["setup", "approve", "scan", "refresh", "correct"]
 _FolderField = Literal["source_directory", "destination_directory"]
 _LOG = logging.getLogger(__name__)
 
@@ -46,11 +48,12 @@ _LOG = logging.getLogger(__name__)
 @dataclass(frozen=True, slots=True)
 class _Setup:
     folders: FolderPreferences
-    starter: dict[str, list[str]] | None
+    taxonomy: dict[str, list[str]]
+    needs_confirmation: bool
     warning: str = ""
 
 
-_JobResult = _Setup | list[PreviewItem] | None
+_JobResult = _Setup | list[PreviewItem] | dict[str, list[str]] | None
 
 
 class _Job(QThread):
@@ -92,6 +95,7 @@ class PreviewWindow(QMainWindow):
         self._paths = paths
         self._folders = FolderPreferences()
         self._starter: dict[str, list[str]] | None = None
+        self._approved_categories: dict[str, list[str]] = {}
         self._job: _Job | None = None
         self._closing = False
 
@@ -145,6 +149,10 @@ class PreviewWindow(QMainWindow):
         layout.addWidget(self._folder_panel)
 
         actions = QHBoxLayout()
+        self._correct_button = QPushButton("Change category…")
+        self._correct_button.setEnabled(False)
+        self._correct_button.clicked.connect(self._correct_selection)
+        actions.addWidget(self._correct_button)
         actions.addStretch()
         self._cancel_button = QPushButton("Cancel scan")
         self._cancel_button.clicked.connect(self._cancel_scan)
@@ -162,13 +170,15 @@ class PreviewWindow(QMainWindow):
         self._progress.hide()
         layout.addWidget(self._progress)
 
-        table = QTableView()
+        table = self._table = QTableView()
         table.setAccessibleName("Scan results")
         table.setAlternatingRowColors(True)
         table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         table.verticalHeader().hide()
         self._model = PreviewModel(table)
         table.setModel(self._model)
+        table.selectionModel().selectionChanged.connect(self._refresh_correction_button)
         header = table.horizontalHeader()
         header.setStretchLastSection(True)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
@@ -207,13 +217,14 @@ class PreviewWindow(QMainWindow):
 
         def open_workspace(_: Event) -> _Setup:
             with Repository(self._paths.database) as repository:
-                starter = None if repository.approved_taxonomy() else starter_taxonomy()
+                approved = repository.approved_taxonomy()
+            taxonomy = approved or starter_taxonomy()
             try:
                 folders = FolderPreferences.load(self._paths.settings)
             except (OSError, ValueError) as error:
                 warning = f"Could not load saved folders. {error}"
-                return _Setup(FolderPreferences(), starter, warning)
-            return _Setup(folders, starter)
+                return _Setup(FolderPreferences(), taxonomy, not approved, warning)
+            return _Setup(folders, taxonomy, not approved)
 
         self._start_job("setup", open_workspace)
 
@@ -227,20 +238,22 @@ class PreviewWindow(QMainWindow):
         self._setup_button.setEnabled(False)
         self._setup_status.setText("Saving your categories…")
 
-        def approve(_: Event) -> None:
+        def approve(_: Event) -> dict[str, list[str]]:
             with Repository(self._paths.database) as repository:
                 repository.seed_taxonomy(taxonomy)
+                return repository.approved_taxonomy()
 
         self._start_job("approve", approve)
 
     def _show_setup(self, setup: _Setup) -> None:
         self._folders = setup.folders
         self._status.setText(setup.warning)
-        if setup.starter is None:
+        if not setup.needs_confirmation:
+            self._approved_categories = setup.taxonomy
             self._show_preview()
             return
 
-        self._starter = setup.starter
+        self._starter = setup.taxonomy
         self._setup_message.setText("Review the categories Ordly will use to propose destinations.")
         for category, children in self._starter.items():
             parent = QTreeWidgetItem(self._taxonomy, [category])
@@ -297,6 +310,9 @@ class PreviewWindow(QMainWindow):
 
     @Slot()
     def _start_scan(self) -> None:
+        self._run_scan(after_correction=False)
+
+    def _run_scan(self, *, after_correction: bool) -> None:
         source = self._folders.source_directory
         destination = self._folders.destination_directory
         if self._job is not None or source is None or destination is None:
@@ -312,17 +328,56 @@ class PreviewWindow(QMainWindow):
                 return scan_preview(settings, repository, cancel=cancel)
 
         self._model.replace([])
-        self._status.setText("Scanning files…")
+        self._status.setText(
+            "Category saved. Refreshing preview…" if after_correction else "Scanning files…"
+        )
         self._scan_button.setEnabled(False)
         self._cancel_button.setEnabled(True)
         self._cancel_button.show()
         self._progress.show()
         self._folder_panel.setEnabled(False)
-        self._start_job("scan", scan)
+        self._correct_button.setEnabled(False)
+        self._start_job("refresh" if after_correction else "scan", scan)
+
+    def _selected_item(self) -> PreviewItem | None:
+        rows = self._table.selectionModel().selectedRows()
+        return self._model.items[rows[0].row()] if rows else None
+
+    @Slot()
+    def _refresh_correction_button(self) -> None:
+        selected = self._selected_item()
+        self._correct_button.setEnabled(
+            self._job is None
+            and bool(self._approved_categories)
+            and selected is not None
+            and selected.sha256 is not None
+        )
+
+    @Slot()
+    def _correct_selection(self) -> None:
+        item = self._selected_item()
+        source = self._folders.source_directory
+        if self._job is not None or item is None or item.sha256 is None or source is None:
+            return
+        dialog = CorrectionDialog(item.source.name, self._approved_categories, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        category, subcategory = dialog.assignment()
+
+        def correct(_: Event) -> None:
+            with Repository(self._paths.database) as repository:
+                save_preview_correction(repository, source, item, category, subcategory)
+
+        self._status.setText("Verifying the file and saving your category…")
+        self._folder_panel.setEnabled(False)
+        self._scan_button.setEnabled(False)
+        self._correct_button.setEnabled(False)
+        self._progress.show()
+        self._start_job("correct", correct)
 
     @Slot()
     def _cancel_scan(self) -> None:
-        if self._job is not None and self._job.kind == "scan":
+        if self._job is not None and self._job.kind in {"scan", "refresh"}:
             self._job.cancel.set()
             self._cancel_button.setEnabled(False)
             self._status.setText("Canceling scan…")
@@ -336,8 +391,17 @@ class PreviewWindow(QMainWindow):
         job.deleteLater()
         if self._closing:
             self.close()
-        elif job.kind == "scan":
+        elif job.kind in {"scan", "refresh"}:
             self._finish_scan(job)
+        elif job.kind == "correct":
+            if job.error:
+                self._progress.hide()
+                self._folder_panel.setEnabled(True)
+                self._refresh_folders()
+                self._refresh_correction_button()
+                self._status.setText(f"Could not save the category. {job.error}")
+            else:
+                self._run_scan(after_correction=True)
         elif job.error:
             self._setup_message.setText("Ordly could not complete setup.")
             self._setup_status.setText(job.error)
@@ -346,7 +410,8 @@ class PreviewWindow(QMainWindow):
             self._setup_button.show()
         elif isinstance(job.result, _Setup):
             self._show_setup(job.result)
-        else:
+        elif isinstance(job.result, dict):
+            self._approved_categories = job.result
             self._show_preview()
 
     def _finish_scan(self, job: _Job) -> None:
@@ -354,19 +419,21 @@ class PreviewWindow(QMainWindow):
         self._cancel_button.hide()
         self._folder_panel.setEnabled(True)
         self._refresh_folders()
+        message = "Category saved. " if job.kind == "refresh" else ""
         if job.cancel.is_set():
-            self._status.setText("Scan canceled.")
+            message += "Scan canceled."
         elif job.error:
-            self._status.setText(f"Scan could not be completed. {job.error}")
+            message += f"Scan could not be completed. {job.error}"
         elif not job.result:
-            self._status.setText("No eligible files found in the source folder.")
+            message += "No eligible files found in the source folder."
         elif isinstance(job.result, list):
             self._model.replace(job.result)
             counts = Counter(item.status for item in job.result)
-            self._status.setText(
+            message += (
                 f"{counts['ready']} proposed · {counts['review']} to review · "
                 f"{counts['waiting']} still changing"
             )
+        self._status.setText(message)
 
     def closeEvent(self, event: QCloseEvent) -> None:
         if self._job is not None:

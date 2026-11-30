@@ -65,7 +65,9 @@ download-organizer
 On first launch, review and confirm the starter categories. Choose an existing source
 folder and an existing destination folder, then select **Scan files**. The results show
 proposed paths, files that need review, and files that were changing during the scan.
-The window remembers your selections. Scans can be canceled, and all previews are read-only.
+The window remembers your selections, and scans can be canceled.
+
+Select a result and choose **Change category** to save a correction. Pick an approved category and an optional subcategory. Ordly verifies that the file still matches the preview, then refreshes the results. The choice applies to files with identical contents, even if their names differ. Previewing and correcting categories leave files in place.
 
 ## Design direction
 
