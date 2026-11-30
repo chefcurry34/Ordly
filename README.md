@@ -1,10 +1,10 @@
-# Local AI Downloads Organizer
+# Ordly — Local AI Downloads Organizer
 
-A cross-platform desktop application that organizes files locally with optional local AI classification through Ollama. It targets Linux, Windows, and macOS and does not send files or document contents to cloud inference services.
+Ordly is a cross-platform desktop application that organizes files locally with optional local AI classification through Ollama. It targets Linux, Windows, and macOS and does not send files or document contents to cloud inference services.
 
 ## Project status
 
-Early development. This repository contains the project foundation and architecture direction; it is not yet a usable application.
+Early development. This repository contains the project foundation and database layer; it is not yet a usable desktop application.
 
 ## Planned architecture
 
@@ -36,7 +36,3 @@ python -m download_organizer
 ## User data and privacy
 
 Configuration, the SQLite database, and logs will use per-user OS data locations. Users choose the Downloads and destination folders. Ollama must be installed separately; model files are not bundled with installers.
-
-## License
-
-License selection is pending before the first public release.

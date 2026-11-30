@@ -1,0 +1,10 @@
+{
+  "Personal": ["Identity", "Travel", "General"],
+  "Finance": ["Invoices", "Receipts", "Banking", "Taxes"],
+  "Work": ["Projects", "Contracts", "Meetings", "Reports"],
+  "Learning": ["Books", "Course_Materials", "Research_Papers", "Programming", "AI_ML", "Tutorials"],
+  "Engineering": ["CAD", "3D_Printing", "Technical_Documentation", "Designs"],
+  "Career": ["CV", "Job_Applications", "Certificates"],
+  "Media": ["Images", "Video", "Audio"],
+  "Software": ["Installers", "Archives", "Scripts"]
+}
