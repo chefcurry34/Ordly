@@ -1,8 +1,8 @@
 """Tests for the local database and approval boundaries."""
 
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from download_organizer.core.database import Repository
 
@@ -39,6 +39,36 @@ class RepositoryTests(unittest.TestCase):
         self.assertNotIn("Temporary", self.repository.approved_taxonomy())
         self.assertEqual(self.repository.pending_suggestions(), [])
 
+    def test_pending_suggestions_are_deduplicated_and_require_safe_names(self) -> None:
+        suggestion = self.repository.suggest_category("Hobbies", "Woodworking")
+        self.assertEqual(self.repository.suggest_category("hobbies", "WOODWORKING"), suggestion)
+        with self.assertRaises(ValueError):
+            self.repository.suggest_category("Hobbies", "../Woodworking")
+        with self.assertRaises(ValueError):
+            self.repository.suggest_tag("CON.txt")
+        self.assertEqual(len(self.repository.pending_suggestions()), 1)
+
+    def test_tag_suggestion_requires_explicit_approval(self) -> None:
+        tag_id = self.repository.suggest_tag("Receipts")
+        self.assertEqual(self.repository.suggest_tag("receipts"), tag_id)
+        self.assertEqual(self.repository.approved_tags(), [])
+        self.assertEqual(self.repository.pending_tag_suggestions()[0]["id"], tag_id)
+
+        self.repository.decide_tag_suggestion(tag_id, approve=True)
+        self.repository.decide_tag_suggestion(self.repository.suggest_tag("Draft"), approve=False)
+
+        self.assertEqual(self.repository.approved_tags(), ["Receipts"])
+        self.assertEqual(self.repository.pending_tag_suggestions(), [])
+
+    def test_taxonomy_loader_rejects_duplicate_keys_and_seed_is_atomic(self) -> None:
+        path = Path(self.temp_dir.name) / "taxonomy.json"
+        path.write_text('{"Learning": [], "Learning": ["Books"]}', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Duplicate JSON key"):
+            self.repository.load_taxonomy(path)
+        with self.assertRaisesRegex(ValueError, "Duplicate subcategory"):
+            self.repository.seed_taxonomy({"Hobbies": [], "Media": ["Video", "video"]})
+        self.assertNotIn("Hobbies", self.repository.approved_taxonomy())
+
     def test_correction_is_reused_for_matching_content(self) -> None:
         self.repository.save_correction("abc123", "Engineering", "3D_Printing")
 
@@ -51,6 +81,38 @@ class RepositoryTests(unittest.TestCase):
     def test_correction_cannot_activate_unapproved_category(self) -> None:
         with self.assertRaisesRegex(ValueError, "approved category"):
             self.repository.save_correction("abc123", "Hobbies", "Woodworking")
+
+    def test_repeated_category_only_correction_is_unique_and_most_recent_wins(self) -> None:
+        self.repository.save_correction("hash", "Learning", None)
+        self.repository.save_correction("hash", "Engineering", "3D_Printing")
+        self.repository.save_correction("hash", "Learning", None)
+
+        self.assertEqual(self.repository.find_correction("hash"), {
+            "category": "Learning", "subcategory": None,
+        })
+        rows = self.repository.connection.execute(
+            "SELECT COUNT(*) FROM corrections WHERE subcategory_id IS NULL"
+        )
+        self.assertEqual(rows.fetchone()[0], 1)
+
+    def test_classification_requires_approved_pair_and_cannot_override_a_move(self) -> None:
+        file_id = self.repository.add_file("/downloads/book.pdf", size_bytes=100)
+        self.repository.record_classification(file_id, status="review", reason="Ambiguous PDF")
+        with self.assertRaisesRegex(ValueError, "approved subcategory"):
+            self.repository.record_classification(
+                file_id, status="classified", category="Learning", subcategory="3D_Printing"
+            )
+        self.assertEqual(self.repository.pending_review()[0]["reason"], "Ambiguous PDF")
+        self.repository.record_classification(
+            file_id, status="classified", category="Learning", subcategory="Books"
+        )
+        self.assertEqual(self.repository.pending_review(), [])
+        with self.repository.connection:
+            self.repository.connection.execute(
+                "UPDATE files SET status = 'moving' WHERE id = ?", (file_id,)
+            )
+        with self.assertRaisesRegex(ValueError, "Cannot transition"):
+            self.repository.record_classification(file_id, status="review")
 
     def test_file_registration_does_not_move_or_classify(self) -> None:
         file_id = self.repository.add_file(

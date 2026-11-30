@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Cross-platform local AI Downloads organizer"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "License pending" }
+license = { file = "LICENSE" }
 authors = [{ name = "Local AI Downloads Organizer contributors" }]
 dependencies = [
   "PySide6>=6.7,<7",
@@ -27,8 +27,18 @@ dev = [
 [project.scripts]
 download-organizer = "download_organizer.__main__:main"
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.setuptools]
+package-dir = {"" = "src", "download_organizer.defaults" = "config"}
+packages = [
+  "download_organizer",
+  "download_organizer.core",
+  "download_organizer.defaults",
+  "download_organizer.platforms",
+  "download_organizer.ui",
+]
+
+[tool.setuptools.package-data]
+"download_organizer.defaults" = ["taxonomy.json"]
 
 [tool.ruff]
 line-length = 100

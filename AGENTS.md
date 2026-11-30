@@ -42,4 +42,4 @@ The application must be usable by people who do not know how to program. A termi
 - Starter taxonomy: `config/taxonomy.json`
 - Tests: `tests/`
 - Architecture notes: `docs/architecture.md`
-- Current app entry point is only a placeholder; see `PROJECT_STATUS.md`.
+- Desktop entry point: `python -m download_organizer`. See `PROJECT_STATUS.md` for verification status.

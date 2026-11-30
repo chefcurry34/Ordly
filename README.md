@@ -2,7 +2,7 @@
 
 Ordly is an early-stage desktop application project for organizing Downloads locally with optional local AI classification through Ollama. The long-term target is Linux, Windows, and macOS. File contents must stay on the user's computer; the application must not use cloud inference APIs.
 
-> **Status:** The project currently contains its Python package scaffold and SQLite foundation. It does not yet provide a working desktop UI, file scanning, AI classification, or file movement. The launch command is a placeholder and exits with a “not implemented yet” message.
+> **Status** Ordly has an early PySide6 scan preview. The core tests pass, and native desktop verification is pending. The preview reads local files and proposes destinations without creating folders or moving files.
 
 ## Requirements
 
@@ -40,16 +40,32 @@ After installing the editable package:
 python -m unittest discover -s tests -v
 ```
 
-The current tests cover SQLite initialization, category suggestion approval and rejection, correction lookup, and file registration without moving it.
+The tests cover schema upgrades and rollback, taxonomy and tag approval, corrections, file review states, folder settings, and scan-only behavior. An offscreen desktop test runs when PySide6 and platformdirs are installed.
 
-## Launch status
+## Scan preview for development
 
-The package entry points are reserved, but the GUI is not implemented yet. Running either command currently exits with a placeholder message:
+`download_organizer.core.preview.scan_preview` takes a `Settings` instance and an open
+`Repository`. Select two existing folders and seed the repository using the trusted defaults
+in `config/taxonomy.json`. Run the preview from a worker when integrating it into a UI.
+
+Each result includes the source path, a reason, a status, and a proposed destination when
+available. The scan is limited to immediate children of the source folder. It recognizes
+common media, installers, archives, scripts, CAD, and 3D printing formats by extension.
+A saved content-hash correction takes precedence over extension rules.
+
+## Open the desktop preview
+
+After installing the dependencies, run either command from a graphical desktop session.
 
 ```sh
 python -m download_organizer
 download-organizer
 ```
+
+On first launch, review and confirm the starter categories. Choose an existing source
+folder and an existing destination folder, then select **Scan files**. The results show
+proposed paths, files that need review, and files that were changing during the scan.
+The window remembers your selections. Scans can be canceled, and all previews are read-only.
 
 ## Design direction
 

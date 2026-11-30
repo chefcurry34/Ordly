@@ -2,32 +2,24 @@
 
 The goal is a reliable desktop organizer for Linux, Windows, and macOS. Build vertical slices that preserve user trust: observe and preview first, ask for review when uncertain, and enable movement only after recovery behavior is proven.
 
-## 0. Stabilize the foundation — next
+## 0. Stabilize the foundation
 
-- Resolve the documented database and metadata issues in `PROJECT_STATUS.md`.
-- Add transactional SQLite migrations and tests for schema upgrades.
-- Strengthen taxonomy validation and define first-run approval of the starter taxonomy.
-- Add repository APIs for file classification states, pending review, tag suggestions/approval, and consistent category/subcategory assignment.
-- Adopt an explicit status-transition model for discovered, classified, review, moving, organized, and error states.
-- Decide whether the distribution/package name should align with Ordly and fix the MIT metadata mismatch.
+- Implemented transactional SQLite upgrades, taxonomy validation, safe category assignments, pending category and tag approval, and classification/review APIs.
+- Aligned license metadata with the repository's MIT license and kept the existing distribution name.
+- Added first-run confirmation before importing the starter taxonomy into the user's database.
 
-**Exit condition:** database rules are validated and tested; categories and tags cannot become active from model output alone.
+## 1. Safe local discovery and preview — desktop verification next
 
-## 1. Safe local discovery and preview
+- Implemented the dry-run settings model, per-user path adapter, and explicit read-only scan of a selected folder.
+- The preview skips hidden and transient files, checks source stability, and proposes destinations using saved content corrections and approved deterministic categories.
+- Added desktop folder selection and cancelable background scans. The results table shows each source, status, proposed destination, and reason.
+- Added per-user folder preferences and database storage. Verify the desktop workflow with a native Qt runtime on Fedora.
 
-- Add a settings model for source Downloads folder, destination root, model choice, confidence threshold, and dry-run behavior.
-- Use `platformdirs` for per-user config/data/state/log paths.
-- Implement explicit file scanning without moving files.
-- Filter hidden/transient files; detect incomplete downloads with repeated metadata checks and content identity checks.
-- Classify only deterministic types at first (for example common images, media, installers, archives, scripts, CAD, and 3D-printing formats).
-- Add a simple reviewable preview showing source, proposed approved destination, reason, and uncertainty.
-
-**Exit condition:** a user can select folders, scan sample files, and see safe previews; no file is moved.
+**Exit condition:** a user can select folders, scan sample files, and see a safe preview through the desktop UI.
 
 ## 2. Desktop review workflow
 
-- Build the PySide6 shell and first-run setup.
-- Show scan/monitor status, selected folders, review queue, approved taxonomy, category suggestions, history, and useful errors.
+- Extend the preview window with a persistent review queue, approved taxonomy, category suggestions, and history.
 - Add explicit approve/reject/rename controls for category and tag suggestions.
 - Allow the user to correct a file classification and save the correction for matching content.
 - Use Qt worker threads/signals so scans and local inference do not freeze the UI.
@@ -78,8 +70,7 @@ The goal is a reliable desktop organizer for Linux, Windows, and macOS. Build ve
 
 ## Working order for the next session
 
-1. Read `AGENTS.md` and `PROJECT_STATUS.md`.
-2. Fix migration and taxonomy invariants in the SQLite layer; add tests for the known edge cases.
-3. Add an application settings model and platformdirs paths.
-4. Implement a scan-only preview path before any Ollama integration or movement code.
-5. Keep the app in dry-run mode until the safe move journal and recovery checks exist.
+1. Run the offscreen workflow test and verify a native desktop preview on Fedora.
+2. Let users correct a preview classification and reuse the decision on matching content.
+3. Add category and tag management and surface pending suggestions for review.
+4. Keep the workflow in dry-run mode through review and local classification development.
