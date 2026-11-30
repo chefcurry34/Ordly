@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "local-ai-downloads-organizer"
+version = "0.1.0"
+description = "Cross-platform local AI Downloads organizer"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "License pending" }
+authors = [{ name = "Local AI Downloads Organizer contributors" }]
+dependencies = [
+  "PySide6>=6.7,<7",
+  "platformdirs>=4.2,<5",
+  "watchdog>=4.0,<7",
+  "httpx>=0.27,<1",
+]
+
+[project.optional-dependencies]
+dev = [
+  "build>=1.2,<2",
+  "pyinstaller>=6.8,<7",
+  "ruff>=0.6,<1",
+]
+
+[project.scripts]
+download-organizer = "download_organizer.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
