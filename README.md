@@ -1,38 +1,66 @@
 # Ordly — Local AI Downloads Organizer
 
-Ordly is a cross-platform desktop application that organizes files locally with optional local AI classification through Ollama. It targets Linux, Windows, and macOS and does not send files or document contents to cloud inference services.
+Ordly is an early-stage desktop application project for organizing Downloads locally with optional local AI classification through Ollama. The long-term target is Linux, Windows, and macOS. File contents must stay on the user's computer; the application must not use cloud inference APIs.
 
-## Project status
+> **Status:** The project currently contains its Python package scaffold and SQLite foundation. It does not yet provide a working desktop UI, file scanning, AI classification, or file movement. The launch command is a placeholder and exits with a “not implemented yet” message.
 
-Early development. This repository contains the project foundation and database layer; it is not yet a usable desktop application.
+## Requirements
 
-## Planned architecture
+- Python 3.11 or newer
+- pip and venv
+- A working Qt runtime is installed with the PySide6 project dependency
 
-- **Desktop UI:** PySide6 (Qt), separated from the organizer core.
-- **Application core:** Python services for scanning, classification, review, organization, and recovery.
-- **Platform adapters:** Portable file watching, startup integration, and OS-specific paths behind interfaces. Use watchdog for event monitoring, plus periodic rescans to recover missed events.
-- **Local AI:** Ollama over its loopback HTTP API only. Select a model in settings; load it on demand, reuse it during a batch, and let Ollama unload it after about five idle minutes.
-- **Storage:** SQLite for metadata, taxonomy approvals, tags, corrections, review items, operation journal, and history.
-- **Safety:** Preview and manual review first. Journal a move, copy to a unique destination, flush and verify it, then remove the source. Review interrupted moves after restart.
-- **Packaging:** Build on native CI runners. Target Fedora RPM and Linux AppImage, Windows installer, and macOS app/DMG. Keep Ollama and model installation separate from application packages.
+Ollama is not needed yet. When local AI support is implemented, Ollama and its selected model will remain separate installs; model files will not be bundled with Ordly.
 
-## Development
+## Set up a development environment
 
-Requires Python 3.11 or newer. Install in editable mode with development tools:
+From the repository root:
 
 ```sh
-python -m venv .venv
-. .venv/bin/activate  # Windows: .venv\\Scripts\\activate
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -e '.[dev]'
+python -m pip install -e ".[dev]"
 ```
 
-Run the application after the UI stage is implemented:
+On Windows PowerShell, activate the environment with:
+
+```powershell
+py -3 -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -e ".[dev]"
+```
+
+## Run the current checks
+
+After installing the editable package:
+
+```sh
+python -m unittest discover -s tests -v
+```
+
+The current tests cover SQLite initialization, category suggestion approval and rejection, correction lookup, and file registration without moving it.
+
+## Launch status
+
+The package entry points are reserved, but the GUI is not implemented yet. Running either command currently exits with a placeholder message:
 
 ```sh
 python -m download_organizer
+download-organizer
 ```
 
-## User data and privacy
+## Design direction
 
-Configuration, the SQLite database, and logs will use per-user OS data locations. Users choose the Downloads and destination folders. Ollama must be installed separately; model files are not bundled with installers.
+- PySide6 for one desktop UI codebase across Linux, Windows, and macOS.
+- Platform-neutral Python core; isolate OS paths, startup integration, and file watching behind adapters.
+- `platformdirs` for per-user configuration, data, and log locations.
+- SQLite for file metadata, approved taxonomy, tags, corrections, review, and operation history.
+- `watchdog` for portable filesystem events, with rescans to recover missed events.
+- Ollama through its loopback API only; default model `qwen3:1.7b`, optional `qwen3:4b`; load on demand, reuse during a batch, unload after roughly five idle minutes.
+- Fedora RPM and Linux AppImage first, then Windows and macOS packages built on native CI runners. Keep model downloads outside all installers.
+
+See [AGENTS.md](AGENTS.md) for contributor rules, [PROJECT_STATUS.md](PROJECT_STATUS.md) for implemented behavior and limitations, [ROADMAP.md](ROADMAP.md) for development order, and [docs/architecture.md](docs/architecture.md) for the planned component boundaries.
+
+The repository currently includes an MIT `LICENSE` file.
