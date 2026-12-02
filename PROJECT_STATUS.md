@@ -19,7 +19,7 @@
 
 ## Verification
 
-On this Linux development host, 26 tests passed and the offscreen desktop test was skipped because PySide6 and platformdirs were unavailable under the default interpreter. The suite covers database upgrades, approval boundaries, scan cancellation, and folder preferences. The Qt launch, desktop workflow, and target builds remain unverified.
+On Fedora 44, all 30 test assertions passed, including the offscreen Qt workflow, using PySide6 6.12.1 and platformdirs 4.14.9 in a temporary environment. The test process then emitted a Qt object-lifetime warning and aborted during interpreter shutdown; this remains unresolved. The native desktop window rendered the first-run setup and scanned an isolated sample JPEG to one proposed destination. The source file remained in place. Target builds remain unverified.
 
 ## Planned
 
