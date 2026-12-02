@@ -46,8 +46,13 @@ class DesktopTests(unittest.TestCase):
         self.addCleanup(self.close_window, self.window)
 
     def close_window(self, window: PreviewWindow) -> None:
+        from PySide6.QtCore import QCoreApplication, QEvent
+
         window.close()
         self.wait_for(lambda: not window.isVisible())
+        window.deleteLater()
+        QCoreApplication.sendPostedEvents(window, QEvent.Type.DeferredDelete)
+        self.app.processEvents()
 
     def wait_for(self, predicate: Callable[[], bool]) -> None:
         deadline = time.monotonic() + 8
@@ -59,8 +64,10 @@ class DesktopTests(unittest.TestCase):
         self.fail("Desktop workflow did not reach the expected state")
 
     def test_first_run_consent_scan_and_restore_folders(self) -> None:
-        from PySide6.QtWidgets import QPushButton
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QDialogButtonBox, QPushButton
 
+        from download_organizer.ui.correction_dialog import CorrectionDialog
         from download_organizer.ui.window import PreviewWindow
 
         self.wait_for(lambda: self.window._setup_button.isVisible())
@@ -95,14 +102,31 @@ class DesktopTests(unittest.TestCase):
             self.window._model.items[1].destination,
             self.destination / "Media" / "Images" / "photo.jpg",
         )
+        self.window._table.selectRow(0)
+        self.assertTrue(self.window._correct_button.isEnabled())
+
+        def choose_books() -> None:
+            dialog = self.window.findChild(CorrectionDialog)
+            dialog._category.setCurrentText("Learning")
+            dialog._subcategory.setCurrentText("Books")
+            dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Save).click()
+
+        QTimer.singleShot(0, choose_books)
+        self.window._correct_button.click()
+        self.wait_for(
+            lambda: self.window._model.rowCount() == 2
+            and self.window._status.text().startswith("Category saved.")
+        )
+        for item in self.window._model.items:
+            self.assertEqual(
+                item.destination, self.destination / "Learning" / "Books" / item.source.name
+            )
         self.assertEqual(list(self.destination.iterdir()), [])
         self.assertEqual((self.source / "photo.jpg").read_bytes(), b"example")
         self.assertEqual(
             FolderPreferences.load(self.paths.settings),
             FolderPreferences(self.source, self.destination),
         )
-        self.close_window(self.window)
-
         reopened = PreviewWindow(self.paths)
         reopened.show()
         self.addCleanup(self.close_window, reopened)

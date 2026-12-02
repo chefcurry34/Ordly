@@ -21,7 +21,7 @@ The goal is a reliable desktop organizer for Linux, Windows, and macOS. Build ve
 
 - Extend the preview window with a persistent review queue, approved taxonomy, category suggestions, and history.
 - Add explicit approve/reject/rename controls for category and tag suggestions.
-- Allow the user to correct a file classification and save the correction for matching content.
+- Added category correction from the preview, with content verification and reuse for identical files.
 - Use Qt worker threads/signals so scans and local inference do not freeze the UI.
 - Make controls and status understandable to non-technical users; design around organizer tasks rather than a generic dashboard template.
 
@@ -71,6 +71,5 @@ The goal is a reliable desktop organizer for Linux, Windows, and macOS. Build ve
 ## Working order for the next session
 
 1. Run the offscreen workflow test and verify a native desktop preview on Fedora.
-2. Let users correct a preview classification and reuse the decision on matching content.
-3. Add category and tag management and surface pending suggestions for review.
-4. Keep the workflow in dry-run mode through review and local classification development.
+2. Add category and tag management and surface pending suggestions for review.
+3. Add a persistent review queue while keeping the workflow in dry-run mode.

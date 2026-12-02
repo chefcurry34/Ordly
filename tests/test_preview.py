@@ -8,7 +8,12 @@ from threading import Event
 from unittest.mock import patch
 
 from download_organizer.core.database import Repository
-from download_organizer.core.preview import PreviewItem, ScanCancelled, scan_preview
+from download_organizer.core.preview import (
+    PreviewItem,
+    ScanCancelled,
+    save_preview_correction,
+    scan_preview,
+)
 from download_organizer.core.settings import Settings
 
 TAXONOMY = Path(__file__).resolve().parents[1] / "config" / "taxonomy.json"
@@ -70,6 +75,44 @@ class PreviewTests(unittest.TestCase):
 
         self.assertEqual(item.destination, self.destination / "Personal" / "renamed.jpg")
         self.assertEqual(item.reason, "Matched a saved correction")
+
+    def test_correct_review_item_and_reuse_for_identical_content(self) -> None:
+        content = b"the same contents in two different files"
+        (self.source / "notes.pdf").write_bytes(content)
+        (self.source / "copy.jpg").write_bytes(content)
+        item = self.scan()["notes.pdf"]
+        self.assertEqual(item.status, "review")
+
+        save_preview_correction(self.repository, self.source, item, "Learning", "Books")
+
+        for name, updated in self.scan().items():
+            self.assertEqual(updated.destination, self.destination / "Learning" / "Books" / name)
+            self.assertEqual(updated.reason, "Matched a saved correction")
+            self.assertEqual((self.source / name).read_bytes(), content)
+        self.assertEqual(list(self.destination.iterdir()), [])
+
+    def test_correction_rejects_stale_content_and_out_of_folder_paths(self) -> None:
+        path = self.source / "notes.pdf"
+        path.write_bytes(b"first")
+        item = self.scan()[path.name]
+        with self.assertRaisesRegex(ValueError, "outside the selected"):
+            save_preview_correction(self.repository, self.destination, item, "Work", None)
+        path.write_bytes(b"other")
+        with self.assertRaisesRegex(ValueError, "changed since"):
+            save_preview_correction(self.repository, self.source, item, "Work", None)
+        for content in (b"first", b"other"):
+            self.assertIsNone(self.repository.find_correction(hashlib.sha256(content).hexdigest()))
+
+    def test_correction_rechecks_approval_when_saving(self) -> None:
+        path = self.source / "notes.pdf"
+        path.touch()
+        item = self.scan()[path.name]
+        with self.repository.connection:
+            self.repository.connection.execute(
+                "UPDATE categories SET approved = 0 WHERE name = ?", ("Learning",)
+            )
+        with self.assertRaisesRegex(ValueError, "approved category"):
+            save_preview_correction(self.repository, self.source, item, "Learning", "Books")
 
     def test_file_updated_during_settling_has_no_destination(self) -> None:
         path = self.source / "still-writing.jpg"

@@ -7,7 +7,7 @@ import math
 import os
 import stat
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from threading import Event
 from typing import Literal
@@ -45,6 +45,7 @@ class PreviewItem:
     status: Literal["ready", "review", "waiting"]
     reason: str
     destination: Path | None = None
+    sha256: str | None = None
 
 
 class ScanCancelled(Exception):
@@ -107,6 +108,29 @@ def _select_root(path: Path) -> Path:
         if _is_link(info) or not stat.S_ISDIR(info.st_mode):
             raise ValueError(f"Select a folder without symbolic links: {path}")
     return expanded.resolve(strict=True)
+
+
+def save_preview_correction(
+    repository: Repository,
+    source_directory: Path,
+    item: PreviewItem,
+    category: str,
+    subcategory: str | None,
+) -> None:
+    """Remember a user's choice after confirming the file still matches the preview."""
+    if item.sha256 is None:
+        raise ValueError("Scan the file successfully before saving a correction.")
+    source = _select_root(source_directory)
+    if item.source.parent != source:
+        raise ValueError("The file is outside the selected source folder. Scan again.")
+    try:
+        initial = item.source.lstat()
+        digest = _stable_hash(item.source, initial, None)
+    except OSError as error:
+        raise ValueError("The file could not be verified. Scan again.") from error
+    if digest is None or digest != item.sha256:
+        raise ValueError("The file changed since the preview. Scan again.")
+    repository.save_correction(digest, category, subcategory)
 
 
 def _approved_components(
@@ -206,11 +230,15 @@ def scan_preview(
             assignment = (correction["category"], correction["subcategory"])
             reason = "Matched a saved correction"
         if assignment is None:
-            items[filename] = PreviewItem(path, "review", "No deterministic file type matched")
+            items[filename] = PreviewItem(
+                path, "review", "No deterministic file type matched", sha256=digest
+            )
             continue
         components = _approved_components(taxonomy, assignment)
         if components is None:
-            items[filename] = PreviewItem(path, "review", "The matched category needs approval")
+            items[filename] = PreviewItem(
+                path, "review", "The matched category needs approval", sha256=digest
+            )
             continue
 
         relative = (*components, filename)
@@ -220,19 +248,16 @@ def scan_preview(
         except OSError:
             conflict = "Destination could not be inspected"
         if conflict:
-            items[filename] = PreviewItem(path, "review", conflict, target)
+            items[filename] = PreviewItem(path, "review", conflict, target, digest)
             continue
 
         key = tuple(name_key(component) for component in relative)
         previous = proposed.setdefault(key, path)
         if previous.name != filename:
             conflict = "Another file in this scan has the same proposed destination"
-            previous_item = items[previous.name]
-            items[previous.name] = PreviewItem(
-                previous, "review", conflict, previous_item.destination
-            )
-            items[filename] = PreviewItem(path, "review", conflict, target)
+            items[previous.name] = replace(items[previous.name], status="review", reason=conflict)
+            items[filename] = PreviewItem(path, "review", conflict, target, digest)
         else:
-            items[filename] = PreviewItem(path, "ready", reason, target)
+            items[filename] = PreviewItem(path, "ready", reason, target, digest)
     _check_cancel(cancel)
     return sorted(items.values(), key=lambda item: (name_key(item.source.name), item.source.name))
