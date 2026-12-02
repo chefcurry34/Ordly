@@ -133,3 +133,28 @@ class DesktopTests(unittest.TestCase):
         self.wait_for(lambda: reopened._preview_page.isVisible())
         self.assertEqual(reopened._source.text(), str(self.source))
         self.assertEqual(reopened._destination.text(), str(self.destination))
+
+    def test_suggestion_review_approves_from_the_desktop(self) -> None:
+        from PySide6.QtCore import QTimer
+
+        from download_organizer.ui.suggestions_dialog import SuggestionsDialog
+
+        self.wait_for(lambda: self.window._setup_button.isVisible())
+        self.window._setup_button.click()
+        self.wait_for(lambda: self.window._preview_page.isVisible())
+        with Repository(self.paths.database) as repository:
+            repository.suggest_tag("Receipts")
+
+        def approve() -> None:
+            dialog = self.window.findChild(SuggestionsDialog)
+            if dialog is None:
+                QTimer.singleShot(10, approve)
+                return
+            dialog._items.setCurrentRow(0)
+            dialog._approve.click()
+
+        QTimer.singleShot(0, approve)
+        self.window._suggestions_button.click()
+        self.wait_for(lambda: self.window._status.text() == "Suggestion decision saved.")
+        with Repository(self.paths.database) as repository:
+            self.assertEqual(repository.approved_tags(), ["Receipts"])

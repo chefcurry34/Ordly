@@ -131,15 +131,33 @@ class Repository:
                 )
             return int(cursor.lastrowid)
 
-    def decide_suggestion(self, suggestion_id: int, *, approve: bool) -> None:
+    def decide_suggestion(
+        self,
+        suggestion_id: int,
+        *,
+        approve: bool,
+        category_name: str | None = None,
+        subcategory_name: str | None = None,
+    ) -> None:
         """Record a human decision on a category suggestion."""
-        self._decide("category", suggestion_id, approve)
+        self._decide(
+            "category", suggestion_id, approve, category_name, subcategory_name
+        )
 
-    def decide_tag_suggestion(self, suggestion_id: int, *, approve: bool) -> None:
+    def decide_tag_suggestion(
+        self, suggestion_id: int, *, approve: bool, name: str | None = None
+    ) -> None:
         """Record a human decision on a tag suggestion."""
-        self._decide("tag", suggestion_id, approve)
+        self._decide("tag", suggestion_id, approve, name)
 
-    def _decide(self, kind: SuggestionKind, suggestion_id: int, approve: bool) -> None:
+    def _decide(
+        self,
+        kind: SuggestionKind,
+        suggestion_id: int,
+        approve: bool,
+        renamed_name: str | None = None,
+        renamed_child: str | None = None,
+    ) -> None:
         table = "category_suggestions" if kind == "category" else "tag_suggestions"
         with self.connection:
             self.connection.execute("BEGIN IMMEDIATE")
@@ -153,15 +171,26 @@ class Repository:
             if approve:
                 if kind == "category":
                     category_id = self._store_category(
-                        validate_name(suggestion["category_name"]), approve_existing=True
+                        validate_name(
+                            renamed_name
+                            if renamed_name is not None
+                            else suggestion["category_name"]
+                        ),
+                        approve_existing=True,
                     )
-                    child = suggestion["subcategory_name"]
+                    child = (
+                        renamed_child
+                        if renamed_child is not None
+                        else suggestion["subcategory_name"]
+                    )
                     if child is not None:
                         self._store_subcategory(
                             category_id, validate_name(child), approve_existing=True
                         )
                 else:
-                    name = validate_name(suggestion["name"])
+                    name = validate_name(
+                        renamed_name if renamed_name is not None else suggestion["name"]
+                    )
                     existing = self.connection.execute(
                         "SELECT id FROM tags WHERE name_key(name) = ? ORDER BY id LIMIT 1",
                         (name_key(name),),

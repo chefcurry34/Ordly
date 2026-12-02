@@ -60,6 +60,25 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(self.repository.approved_tags(), ["Receipts"])
         self.assertEqual(self.repository.pending_tag_suggestions(), [])
 
+    def test_suggestions_can_be_approved_under_renamed_names(self) -> None:
+        category_id = self.repository.suggest_category("Receipts", "Invoices")
+        self.repository.decide_suggestion(
+            category_id, approve=True, category_name="Finance", subcategory_name="Bills"
+        )
+        self.assertEqual(self.repository.approved_taxonomy()["Finance"], ["Bills"])
+
+        tag_id = self.repository.suggest_tag("Needs sorting")
+        self.repository.decide_tag_suggestion(tag_id, approve=True, name="Review")
+        self.assertEqual(self.repository.approved_tags(), ["Review"])
+
+    def test_renamed_suggestion_still_validates_safe_names(self) -> None:
+        suggestion_id = self.repository.suggest_tag("Draft")
+        with self.assertRaises(ValueError):
+            self.repository.decide_tag_suggestion(suggestion_id, approve=True, name="../bad")
+        with self.assertRaises(ValueError):
+            self.repository.decide_tag_suggestion(suggestion_id, approve=True, name="")
+        self.assertEqual(len(self.repository.pending_tag_suggestions()), 1)
+
     def test_taxonomy_loader_rejects_duplicate_keys_and_seed_is_atomic(self) -> None:
         path = Path(self.temp_dir.name) / "taxonomy.json"
         path.write_text('{"Learning": [], "Learning": ["Books"]}', encoding="utf-8")

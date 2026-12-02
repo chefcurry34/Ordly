@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from threading import Event
-from typing import Literal
+from typing import Any, Literal
 
 from PySide6.QtCore import QStandardPaths, QThread, Qt, Slot
 from PySide6.QtGui import QCloseEvent
@@ -39,8 +39,11 @@ from ..core.taxonomy import starter_taxonomy
 from ..platforms.user_paths import UserPaths
 from .correction_dialog import CorrectionDialog
 from .preview_model import PreviewModel
+from .suggestions_dialog import SuggestionsDialog
 
-_JobKind = Literal["setup", "approve", "scan", "refresh", "correct"]
+_JobKind = Literal[
+    "setup", "approve", "scan", "refresh", "correct", "suggestions", "decide"
+]
 _FolderField = Literal["source_directory", "destination_directory"]
 _LOG = logging.getLogger(__name__)
 
@@ -53,7 +56,13 @@ class _Setup:
     warning: str = ""
 
 
-_JobResult = _Setup | list[PreviewItem] | dict[str, list[str]] | None
+@dataclass(frozen=True, slots=True)
+class _Suggestions:
+    categories: list[dict[str, Any]]
+    tags: list[dict[str, Any]]
+
+
+_JobResult = _Setup | _Suggestions | list[PreviewItem] | dict[str, list[str]] | None
 
 
 class _Job(QThread):
@@ -153,6 +162,9 @@ class PreviewWindow(QMainWindow):
         self._correct_button.setEnabled(False)
         self._correct_button.clicked.connect(self._correct_selection)
         actions.addWidget(self._correct_button)
+        self._suggestions_button = QPushButton("Review category and tag suggestions…")
+        self._suggestions_button.clicked.connect(self._review_suggestions)
+        actions.addWidget(self._suggestions_button)
         actions.addStretch()
         self._cancel_button = QPushButton("Cancel scan")
         self._cancel_button.clicked.connect(self._cancel_scan)
@@ -376,6 +388,22 @@ class PreviewWindow(QMainWindow):
         self._start_job("correct", correct)
 
     @Slot()
+    def _review_suggestions(self) -> None:
+        if self._job is not None:
+            return
+
+        def load(_: Event) -> _Suggestions:
+            with Repository(self._paths.database) as repository:
+                return _Suggestions(
+                    repository.pending_suggestions(), repository.pending_tag_suggestions()
+                )
+
+        self._suggestions_button.setEnabled(False)
+        self._progress.show()
+        self._status.setText("Loading suggestions…")
+        self._start_job("suggestions", load)
+
+    @Slot()
     def _cancel_scan(self) -> None:
         if self._job is not None and self._job.kind in {"scan", "refresh"}:
             self._job.cancel.set()
@@ -402,6 +430,21 @@ class PreviewWindow(QMainWindow):
                 self._status.setText(f"Could not save the category. {job.error}")
             else:
                 self._run_scan(after_correction=True)
+        elif job.kind == "suggestions":
+            self._progress.hide()
+            self._suggestions_button.setEnabled(True)
+            if job.error:
+                self._status.setText(f"Could not load suggestions. {job.error}")
+            elif isinstance(job.result, _Suggestions):
+                self._show_suggestions(job.result)
+        elif job.kind == "decide":
+            self._progress.hide()
+            self._suggestions_button.setEnabled(True)
+            self._status.setText(
+                "Suggestion decision saved."
+                if job.error is None
+                else f"Could not save the suggestion decision. {job.error}"
+            )
         elif job.error:
             self._setup_message.setText("Ordly could not complete setup.")
             self._setup_status.setText(job.error)
@@ -413,6 +456,38 @@ class PreviewWindow(QMainWindow):
         elif isinstance(job.result, dict):
             self._approved_categories = job.result
             self._show_preview()
+
+    def _show_suggestions(self, suggestions: _Suggestions) -> None:
+        if not suggestions.categories and not suggestions.tags:
+            self._status.setText("There are no pending category or tag suggestions.")
+            return
+        dialog = SuggestionsDialog(suggestions.categories, suggestions.tags, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            self._status.setText("Suggestion review closed.")
+            return
+        decision = dialog.decision()
+        if decision is None:
+            return
+        kind, identifier, approve, name, child = decision
+
+        def save(_: Event) -> None:
+            with Repository(self._paths.database) as repository:
+                if kind == "category":
+                    repository.decide_suggestion(
+                        identifier,
+                        approve=approve,
+                        category_name=name,
+                        subcategory_name=child,
+                    )
+                else:
+                    repository.decide_tag_suggestion(
+                        identifier, approve=approve, name=name
+                    )
+
+        self._suggestions_button.setEnabled(False)
+        self._progress.show()
+        self._status.setText("Saving your suggestion decision…")
+        self._start_job("decide", save)
 
     def _finish_scan(self, job: _Job) -> None:
         self._progress.hide()
